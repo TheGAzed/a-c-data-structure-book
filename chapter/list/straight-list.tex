@@ -89,3 +89,157 @@ The structure works like a dynamic array, the straight list must expand when ele
 
 A way to remove excess holes after each removal is to only push indexes of holes that are not at the end of the underlying array. When the last element from the list is removed, we can also reset the stack back to empty, by just setting its head reference to NULL.
 
+\section{Array-based stack linked list}
+
+The linked list is actually an array under the hood; under the hood of the hood is a linked list with indexes relative to the array. The links make up the list but also hide an underlying linked stack of holes -- points in the array that can be filled.
+
+\subsection{The infinite straight list structure}
+
+The structure is made up of two arrays, one for the stored elements and one for the next element index. After that, we have the single element \texttt{size}, the list \texttt{length}, the \texttt{capacity} of the arrays. The \texttt{head} and \texttt{empty} parameters are indexes to the first element and hole respectively. The head index points to the first element in the list, while the empty index points to the first hole in the list stack. Each newly added element was either added to the end of the list or to the first/top hole index in the stack. Likewise, each removed element is either ignored if it was the rightmost last element in the array, or was pushed to the top of the empty hole stack. Lastly, the structure stores a pointer to a memory allocator structure for memory management.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:straight-list, title=include/list/istraight\_list.h]
+/// @brief Infinite straight list data structure.
+typedef struct infinite_straight_list {
+    char * elements; // array to store elements
+    size_t * next; // array to store next indexes
+    size_t size, length, capacity, head; // list size and head index parameter
+    size_t empty; // empty stack's size and head
+    memory_s const * allocator;
+} istraight_list_s;
+\end{lstlisting}
+
+\subsection{The NIL macro}
+
+Since the classic linked list requires a \texttt{NULL} pointer to indicate the end of the list, and since in C arrays are indexed from zero, we must define a special value to indicate the end. Since \texttt{size\_t} is usually quite huge, we can define it as the value of \(-1\) cast to \texttt{size\_t}; by using two's complement for negative numbers and casting it to an unsigned type, we get the maximum value of \texttt{size\_t}, defined here as the macro \texttt{NIL}. This value is also defined in \texttt{stdint.h} as the macro \texttt{SIZE\_MAX}, and I could have used that instead, but I wouldn't get the chance to talk about two's complement and casting to unsigned types, and since C is quite unsafe, who knows how I will shoot myself in the foot later on.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:straight-list-nil, title=include/list/istraight\_list.h]
+#define NIL ((size_t)(-1))
+\end{lstlisting}
+
+\subsection{Resize list}
+
+Resizing the list means simply to resize the elements and next indexes arrays to the new size. Well, not simply, since the array contains holes, thus when shrinking is required and the list has holes, we need to allocate a new list and copy the elements over in list order.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:resize-straight-list, title=include/list/istraight\_list.c]
+/// @brief Resizes structure to new size.
+/// @param list Strcuture to resize.
+/// @param size New size to be used.
+void _istraight_list_resize(istraight_list_s * const list, size_t const size);
+\end{lstlisting}
+
+First, capacity is set to the new size.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:resize-straight-list-01, title=source/list/istraight\_list.c]
+{
+    list->capacity = size;
+    // ...
+\end{lstlisting}
+
+Then we check if the list is being expanded or has holes. If that is the case, then we just need to reallocate the new expanded size capacity for our two arrays, and return early.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:resize-straight-list-02, title=source/list/istraight\_list.c]
+    // ...
+    // if list expands or hole stack is empty then just expand/shrink the list and return
+    if (list->capacity != list->length || NIL == list->empty) {
+        list->elements = list->allocator->realloc(list->elements, list->capacity * list->size, list->allocator->arg);
+        list->next = list->allocator->realloc(list->next, list->capacity * sizeof(size_t), list->allocator->arg);
+
+        return;
+    } // else copy elements into new array in order, and clear hole stack
+    // ...
+\end{lstlisting}
+
+Next, if the list must be shrunk and has holes, we allocate a new array for the elements array, then we memory copy each element from the old array to the new one in list order (which is slower), and lastly, we free the old array and set the elements pointer parameter in the list with the new array.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:resize-straight-list-03, title=source/list/istraight\_list.c]
+    // ...
+    char * elements = list->allocator->alloc(list->capacity * list->size, list->allocator->arg);
+    error((!list->capacity || elements) && "Memory allocation failed.");
+
+    for (size_t i = 0, current = list->head; i < list->length; ++i, current = list->next[current]) {
+        memcpy(elements + (i * list->size), list->elements + (current * list->size), list->size);
+    }
+    list->allocator->free(list->elements, list->allocator->arg);
+    list->elements = elements;
+    // ...
+\end{lstlisting}
+
+Lastly, since the elements array is in list order, we can reset the next indexes iterativelly in array order (which is faster).
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:resize-straight-list-04, title=source/list/istraight\_list.c]
+    // ...
+    // reset next node indexes
+    list->next = list->allocator->realloc(list->next, list->capacity * sizeof(size_t), list->allocator->arg);
+    error((!list->capacity || list->next) && "Memory allocation failed.");
+
+    for (size_t i = 0, * current = &(list->head); i < list->length; current = list->next + i, i++) {
+        (*current) = i;
+        list->next[i] = NIL;
+    }
+    list->empty = NIL;
+}
+\end{lstlisting}
+
+\subsection{Ceil length to capacity}
+
+Since list must support splitting/slicing into sublists, and since underneath they are arrays, the capacity of the new sublists have to be a power of two or initial chunk size. The capacity is calculated by ceilling the length to the nearest valid capacity value.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:resize-straight-list, title=include/list/istraight\_list.c]
+/// @brief Ceils (rounds up) a size to the nearest power of two or chunk.
+/// @param size Size to ceil.
+/// @return Ceiled size.
+size_t _istraight_list_ceil_size(size_t const size);
+\end{lstlisting}
+
+\iftrue
+Firstly, I check if size is zero, since any value above zero and chunk size gets rounded to chunk size, but zero should be rounded to itself. Then I set the new capacity to chunk size, and loop until the shifted capacity doesn't encompass size. Lastly I return the new capacity. 
+
+
+Modern compilers also support built in (yeah, gcc literally calls them \texttt{\_\_builtin\_*}) bit operations which many machines support and are usually faster compared to our naive approach. I would like to say that using the built in function is pointless for this book, but i use them in a different data structure which will be included in the next book.
+\else
+First, we check if the \texttt{size} parameter is less than or equal to chunk size and gets rounded to chunk size, or it gets set to zero. Then we check if the checked size is a power of two via \((s \mathbin{\&} (s - 1)) = 0\).
+\fi
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:resize-straight-list-04, title=source/list/istraight\_list.c]
+{
+    if (!size) { return 0; }
+    size_t capacity = ISTRAIGHT_LIST_CHUNK;
+    while (capacity < size) { capacity <<= 1; }
+    return capacity;
+}
+\end{lstlisting}
+
+\subsection{Create straight list}
+
+Creating a straight list only requires setting the head and empty indexes to \texttt{NIL}, the size of a single element, and the memory allocator pointer. The rest is set automatically to zero, since that's how C initializes structures.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:create-straight-list, title=include/list/istraight\_list.h]
+/// @brief Creates an empty structure.
+/// @param size Size of a single element.
+/// @return List structure.
+istraight_list_s create_istraight_list(size_t const size);
+\end{lstlisting}
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:create-straight-list-01, title=source/list/istraight\_list.c]
+{
+    return (istraight_list_s) { .head = NIL, .empty = NIL, .size = size, .allocator = &standard, };
+}
+\end{lstlisting}
+
+\subsection{Make straight list}
+
+Making a straight list requires adding a custom memory allocator as a parameter and then specify it in the struct initializer while returning. Basically the same as in the create function, but replacing the standard allocator with the custom one.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:create-straight-list, title=include/list/istraight\_list.h]
+/// @brief Creates an empty structure.
+/// @param size Size of a single element.
+/// @param allocator Custom allocator structure.
+/// @return List structure.
+istraight_list_s make_istraight_list(size_t const size, memory_s const * const allocator);
+\end{lstlisting}
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:create-straight-list-01, title=source/list/istraight\_list.c]
+{
+    return (istraight_list_s) { .head = NIL, .empty = NIL, .size = size, .allocator = allocator, };
+}
+\end{lstlisting}
