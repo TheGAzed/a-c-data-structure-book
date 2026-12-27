@@ -222,6 +222,7 @@ istraight_list_s create_istraight_list(size_t const size);
 
 \begin{lstlisting}[language=C, style=CodeEditor, label=lst:create-straight-list-01, title=source/list/istraight\_list.c]
 {
+    // ...
     return (istraight_list_s) { .head = NIL, .empty = NIL, .size = size, .allocator = &standard, };
 }
 \end{lstlisting}
@@ -230,7 +231,7 @@ istraight_list_s create_istraight_list(size_t const size);
 
 Making a straight list requires adding a custom memory allocator as a parameter and then specify it in the struct initializer while returning. Basically the same as in the create function, but replacing the standard allocator with the custom one.
 
-\begin{lstlisting}[language=C, style=CodeEditor, label=lst:create-straight-list, title=include/list/istraight\_list.h]
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:make-straight-list, title=include/list/istraight\_list.h]
 /// @brief Creates an empty structure.
 /// @param size Size of a single element.
 /// @param allocator Custom allocator structure.
@@ -238,8 +239,150 @@ Making a straight list requires adding a custom memory allocator as a parameter 
 istraight_list_s make_istraight_list(size_t const size, memory_s const * const allocator);
 \end{lstlisting}
 
-\begin{lstlisting}[language=C, style=CodeEditor, label=lst:create-straight-list-01, title=source/list/istraight\_list.c]
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:make-straight-list-01, title=source/list/istraight\_list.c]
 {
+    // ...
     return (istraight_list_s) { .head = NIL, .empty = NIL, .size = size, .allocator = allocator, };
+}
+\end{lstlisting}
+
+\subsection{Destroy list}
+
+Destroying a list means destroying each element in it and then removing its arrays from memory. The function itself takes in the list, a destroy function pointer to destroy elements and a pointer to arguments for the function pointer.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:destroy-straight-list, title=include/list/istraight\_list.h]
+/// @brief Destroys a structure and its elements, but makes it unusable.
+/// @param list Structure to destroy.
+/// @param destroy Function pointer to destroy a single element.
+/// @param ad Arguments for destroy function pointer.
+void destroy_istraight_list(istraight_list_s * const list, set_fn const destroy, void * const ad);
+\end{lstlisting}
+
+Firstly, each element is separated from the array and then the destroy function is called on it. The elements are removed in list order, since it is impossible to tell if a hole is present.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:destroy-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    // iterate over each node and destroy its element
+    for (size_t i = list->head; i != NIL; i = list->next[i]) {
+        destroy(list->elements + (i * list->size), ad);
+    }
+    // ...
+\end{lstlisting}
+
+Next, the \texttt{elements} and \texttt{next} indexes arrays are freed from memory using the specified allocator from the \texttt{create/make} functions.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:destroy-straight-list-02, title=source/list/istraight\_list.c]
+    // ...
+    list->allocator->free(list->elements, list->allocator->arg);
+    list->allocator->free(list->next, list->allocator->arg);
+    // ...
+\end{lstlisting}
+
+Lastly, the list structure is set to zero -- it is invalidated. Invalidating means that the lllist becomes unusable by any compatibllle function in the infinite straight list library.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:destroy-straight-list-03, title=source/list/istraight\_list.c]
+    // ...
+    memset(list, 0, sizeof(istraight_list_s));
+}
+\end{lstlisting}
+
+\subsection{Clear list}
+
+Clearing the list is the alternative to destroying it which allows the user to remove all elements in it, but making it remain usable by other list functions.
+
+The function, just like the destroy function, takes in a pointer to the list structure, a destroy function pointer for each element, and arguments for the function pointer.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:clear-straight-list, title=include/list/istraight\_list.h]
+/// @brief Clears a structure and destroys its elements, but remains usable.
+/// @param list Structure to destroy.
+/// @param destroy Function pointer to destroy a single element.
+/// @param ad Arguments for destroy function pointer.
+void clear_istraight_list(istraight_list_s * const list, set_fn const destroy, void * const ad);
+\end{lstlisting}
+
+Firstly, iterate over each element and then destroy elements in list order.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:clear-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    // iterate over each node and destroy its element
+    for (size_t i = list->head; NIL != i; i = list->next[i]) {
+        destroy(list->elements + (i * list->size), ad);
+    }
+    // ...
+\end{lstlisting}
+
+Then all list arrays are freed from memory.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:clear-straight-list-02, title=source/list/istraight\_list.c]
+    list->allocator->free(list->elements, list->allocator->arg);
+    list->allocator->free(list->next, list->allocator->arg);
+\end{lstlisting}
+
+Lastly, only the neccessary structure parameters are set to zero. The \texttt{head} and \texttt{empty} indexes are set to \texttt{NIL}. The only parameters which determine the validity of the list are single element \texttt{size} and the memory \texttt{allocator}.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:clear-straight-list-03, title=source/list/istraight\_list.c]
+    // ...
+    // clear (NOT destroy) list
+    list->elements = NULL;
+    list->next = NULL;
+    list->length = list->capacity = 0;
+    list->head = list->empty = NIL;
+}
+\end{lstlisting}
+
+\subsection{Copy list}
+
+Copying the list is creating a new empty list structure, the initializing it with the original list's elements. The function itself takes in the list to copy from, a function pointer which creates a shallow or deep copy of each element, and lastly an arguments pointer for the function pointer.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:copy-straight-list, title=include/list/istraight\_list.h]
+/// @brief Creates a copy of a structure and all its elements.
+/// @param list Structure to copy.
+/// @param copy Function pointer to create a deep/shallow copy of a single element.
+/// @param ac Arguments for copy function pointer.
+/// @return List structure.
+istraight_list_s copy_istraight_list(istraight_list_s const * const list, copy_fn const copy, void * const ac);
+\end{lstlisting}
+
+At first, a list structure replica is initialized with the source list parameters. Since elements are copied in list order from source to destination, the replica list doesn't need to copy the holes and elements plus next indexes can be packed together in array order.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:copy-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    // create copy/replica list
+    istraight_list_s replica = {
+        .capacity = list->capacity, .empty = NIL, .head = NIL, .length = list->length, .size = list->size,
+        .allocator = list->allocator,
+        .elements = list->allocator->alloc(list->capacity * list->size, list->allocator->arg),
+        .next = list->allocator->alloc(list->capacity * sizeof(size_t), list->allocator->arg),
+    };
+    // ...
+\end{lstlisting}
+
+Next, each element is copied from the source list in list order, to the destination replica list in array order. First a replica head pointer is set to the address of replica's head index -- this makes setting list node indexes easier, then an iteration index is set to source list's head. Lastly, an array index is set to zero, for array indexing in replica. The \texttt{i} variable is checked for \texttt{NIL}, and after each loop ends, the \texttt{i} variable is set to the next index.
+
+Inside the loop, \texttt{r} pointer value is set to \texttt{index} position, then the element from the source list gets copied into replica. Then the \texttt{r} pointer is set to the address of the next node index at array \texttt{index} position and \texttt{index} itself is incremented. After the loop finishes, the last value in \texttt{r} pointer is set to \texttt{NIL} to indicate the end of the list.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:copy-straight-list-02, title=source/list/istraight\_list.c]
+    // ...
+    // copy each element into replica (also make new list hole-less)
+    size_t * r = &(replica.head);
+    for (size_t i = list->head, index = 0; NIL != i; i = list->next[i]) {
+        (*r) = index;
+        copy(replica.elements + (index * replica.size), list->elements + (i * list->size), ac);
+
+        r = replica.next + index;
+        index++;
+    }
+    (*r) = NIL;
+    // ...
+\end{lstlisting}
+
+Lastly, the initialized replica list structure is returned.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:copy-straight-list-03, title=source/list/istraight\_list.c]
+    // ...
+    return replica;
 }
 \end{lstlisting}
