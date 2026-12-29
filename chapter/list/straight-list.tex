@@ -386,3 +386,204 @@ Lastly, the initialized replica list structure is returned.
     return replica;
 }
 \end{lstlisting}
+
+\subsection{Is empty list}
+
+Simply checks if list is empty through the negation of list's \texttt{length} parameter.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:is-empty-straight-list, title=include/list/istraight\_list.h]
+/// @brief Checks if structure is empty.
+/// @param list Structure to check.
+/// @return 'true' if empty, 'false' if not.
+bool is_empty_istraight_list(istraight_list_s const * const list);
+\end{lstlisting}
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:is-empty-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    return !(list->length);
+}
+\end{lstlisting}
+
+\subsection{Insert at list index}
+
+Inserting an element at index position means putting an element at \texttt{index} in list order. Since a newly created list is empty, the insertion allows putting elements to index position zero. The list thus allows insertion at index positions in range \([ 0, list_{length} ]\).
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:insert-at-straight-list, title=include/list/istraight\_list.h]
+/// @brief Inserts a single element at the index of the structure.
+/// @param list Structure to insert into.
+/// @param element Element buffer to insert.
+/// @param index Index to insert at.
+void insert_at_istraight_list(istraight_list_s * const list, void const * const element, size_t const index);
+\end{lstlisting}
+
+Firstly, if the list can't contain the new element, the list must be resized (expanded) as per the \texttt{\_istraight\_list\_resize} function. We check if the current length is equal to capacity, if it is, then a new capacity is calculated as per the resize rule with initial chunk and then multiplication by a factor.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:insert-at-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    // if list can't fit elements expand it
+    if (list->length == list->capacity) {
+        size_t const capacity = list->length ? list->length * CERPEC_FACTOR : ISTRAIGHT_LIST_CHUNK;
+        _istraight_list_resize(list, capacity);
+    }
+\end{lstlisting}
+
+Next we traverse a pointer to the list \texttt{node} index. Inside a for loop, we reach the node at index position. This method of list node pointer indexing makes it easier to redirect the newly added element with its previous and next node \footnote{the idea of using pointers in this way is better explained in this video (imagine the second pointer address value being \texttt{size\_t}): \url{https://youtu.be/78Y17hAo96I?si=pIFI3snSGs2pP8LR}}.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:insert-at-straight-list-02, title=source/list/istraight\_list.c]
+    // ...
+    // go to node reference at index
+    size_t * node = &(list->head);
+    for (size_t i = 0; i < index; ++i) {
+        node = list->next + (*node);
+    }
+    // ...
+\end{lstlisting}
+
+Since the straight list stores a shadow list of holes, we must fill them if they exist. First a \texttt{hole} index is set to list \texttt{length} before it is incremented (thus it represents an index to the last element in array order). Then if shadow list's \texttt{empty} head index is not \texttt{NIL}, the hole index is reset to \texttt{empty} head's and \texttt{empty} head is set to the next shadow node (or \texttt{NIL} if no holes exist).
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:insert-at-straight-list-03, title=source/list/istraight\_list.c]
+    // ...
+    // if list has holes then pop empty hole index, else continue with rightmost array index
+    size_t hole = list->length;
+    if (NIL != list->empty) {
+        hole = list->empty;
+        list->empty = list->next[list->empty];
+    }
+    // ...
+\end{lstlisting}
+
+Next up, the \texttt{next} node at \texttt{hole} position is set to current \texttt{node} pointer dereference value. Then the \texttt{node}'s value at pointer position is set to \texttt{hole} index, making the \texttt{node} properly directed with its previous and next sibling nodes.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:insert-at-straight-list-04, title=source/list/istraight\_list.c]
+    // ...
+    // insert and redirect hole node
+    list->next[hole] = (*node);
+    (*node) = hole;
+    // ...
+\end{lstlisting}
+
+Lastly, the \texttt{element} parameter is memory copied to the list's \texttt{elements} array at \texttt{hole} position relative to single element \texttt{size}. List \texttt{length} gets incremented.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:insert-at-straight-list-05, title=source/list/istraight\_list.c]
+    // ...
+    // insert element into hole node
+    memcpy(list->elements + (hole * list->size), element, list->size);
+    list->length++;
+}
+\end{lstlisting}
+
+\subsection{Get element from list}
+
+Retrieving the element requires us to traverse the list in order until its list order index is reached.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:get-straight-list, title=include/list/istraight\_list.h]
+/// @brief Gets the element at index without removing it from the structure.
+/// @param list Structure to get element from.
+/// @param index Index to get element at.
+/// @return Pointer to retrieved element in structure.
+void * get_istraight_list(istraight_list_s const * const list, size_t const index);
+\end{lstlisting}
+
+The entire function initializes a \texttt{current} node index and simply iterates through the list via the \texttt{next} array until the element at \texttt{index} position is reached. Lastly, the element at \texttt{current} node position is retrieved relative to single element \texttt{size} and is returned as a generic \texttt{void *} for the user to use as they please.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:get-straight-list-05, title=source/list/istraight\_list.c]
+{
+    // ...
+    // iterate until node at index isn't reached
+    size_t current = list->head;
+    for (size_t i = 0; i < index; ++i) {
+        current = list->next[current];
+    }
+
+    return list->elements + (current * list->size);
+}
+\end{lstlisting}
+
+\subsection{Remove first element from list}
+
+Removes first instance of an element using a compare function pointer to access if the parameter \texttt{element} is equal to the any one element in the list. If the list has no such element, then the function errors.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-first-straight-list, title=include/list/istraight\_list.h]
+/// @brief Removes first element equal to parameter one, based on compare function pointer.
+/// @param list Structure to remove element from.
+/// @param element Element to search for.
+/// @param buffer Element buffer to save removed element.
+/// @param compare Function pointer to compare parameter element with list's.
+/// @param ac Arguments for compare function pointer.
+void remove_first_istraight_list(istraight_list_s * const list, void const * const element, void * const buffer, compare_fn const compare, void * const ac);
+\end{lstlisting}
+
+Firstly, a for loop is set up to allow iterating over each pointer to a node index in list order until \texttt{NIL} is reached.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-first-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    // iterate until node with element isn't reached
+    for (size_t * n = &(list->head); NIL != *n; n = list->next + (*n)) {
+        // ...
+\end{lstlisting}
+
+Then the current \texttt{found} element is temporally saved and an if statement checks if the searched element was found. If it wasn't, the loop continues until the end of the list is reached, otherwise the searched element was found and the loop body prepares the removal of the \texttt{found} element.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-first-straight-list-02, title=source/list/istraight\_list.c]
+        // ...
+        char const * found = list->elements + ((*n) * list->size); // save found element
+        if (0 != compare(element, found, ac)) { // if element isn't equal continue
+            continue;
+        }
+        // ...
+\end{lstlisting}
+
+The \texttt{found} element is copied to the provided \texttt{buffer} function parameter and the list's length is decremented to reflect the next removal via redirection. The cut off node index is saved as a \texttt{hole} while the value the node points to is set to then \texttt{next} node - the reference/index to the removed node gets lost from the list.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-first-straight-list-03, title=source/list/istraight\_list.c]
+        // ...
+        // copy found element into buffer
+        memcpy(buffer, found, list->size);
+        list->length--;
+
+        // save removed node as hole and redirect nodes
+        size_t const hole = (*n);
+        (*n) = list->next[(*n)];
+        // ...
+\end{lstlisting}
+
+If the \texttt{hole} was not the last element index in array order, then it is appended to the beginning of the empty shadow hollel list. This operation is compared to stack element pushing. The if check is meant to reduce the number of holes in the list structure as much as possible, cince hole count negativelly influences the list's performance in cache.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-first-straight-list-04, title=source/list/istraight\_list.c]
+        // ...
+        // push hole index onto stack (minimize holes by checking if node isn't the rightmost)
+        if (hole != list->length) {
+            list->next[hole] = list->empty;
+            list->empty = hole;
+        }
+
+        // shrink list to save space if smaller capacity is available
+        if (list->length <= list->capacity / CERPEC_FACTOR && (list->length > ISTRAIGHT_LIST_CHUNK || !list->length)) {
+            _istraight_list_resize(list, list->length);
+        }
+
+        return; // leave function with found element
+    }
+    // ...
+\end{lstlisting}
+
+If the loop has ended without finding any elements, the program exits with \texttt{EXIT\_FAILURE}.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-first-straight-list-05, title=source/list/istraight\_list.c]
+    // ...
+    // if element is not found in list then that is an error
+    // ...
+    // and exit failure is returned
+    exit(EXIT_FAILURE);
+}
+\end{lstlisting}
+
+\begin{infobox}[title=Linux manual page - exit(3)]
+The \texttt{exit()} function causes normal process termination and the least significant byte of status (i.e., status \& 0xFF) is returned to the parent (see \texttt{wait(2)}).
+\newline
+\newline
+The C standard specifies two constants, \texttt{EXIT\_SUCCESS} and \texttt{EXIT\_FAILURE}, that may be passed to \texttt{exit()} to indicate successful or unsuccessful termination, respectively.
+\end{infobox}
