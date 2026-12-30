@@ -95,7 +95,7 @@ The linked list is actually an array under the hood; under the hood of the hood 
 
 \subsection{The infinite straight list structure}
 
-The structure is made up of two arrays, one for the stored elements and one for the next element index. After that, we have the single element \texttt{size}, the list \texttt{length}, the \texttt{capacity} of the arrays. The \texttt{head} and \texttt{empty} parameters are indexes to the first element and hole respectively. The head index points to the first element in the list, while the empty index points to the first hole in the list stack. Each newly added element was either added to the end of the list or to the first/top hole index in the stack. Likewise, each removed element is either ignored if it was the rightmost last element in the array, or was pushed to the top of the empty hole stack. Lastly, the structure stores a pointer to a memory allocator structure for memory management.
+The structure is made up of two arrays, one for the stored elements and one for the next element index. After that, we have the single element \texttt{size}, the list \texttt{length}, the \texttt{capacity} of the arrays. The \texttt{head} and \texttt{empty} members are indexes to the first element and hole respectively. The head index points to the first element in the list, while the empty index points to the first hole in the list stack. Each newly added element was either added to the end of the list or to the first/top hole index in the stack. Likewise, each removed element is either ignored if it was the rightmost last element in the array, or was pushed to the top of the empty hole stack. Lastly, the structure stores a pointer to a memory allocator structure for memory management.
 
 \begin{lstlisting}[language=C, style=CodeEditor, label=lst:straight-list, title=include/list/istraight\_list.h]
 /// @brief Infinite straight list data structure.
@@ -149,7 +149,7 @@ Then we check if the list is being expanded or has holes. If that is the case, t
     // ...
 \end{lstlisting}
 
-Next, if the list must be shrunk and has holes, we allocate a new array for the elements array, then we memory copy each element from the old array to the new one in list order (which is slower), and lastly, we free the old array and set the elements pointer parameter in the list with the new array.
+Next, if the list must be shrunk and has holes, we allocate a new array for the \texttt{elements} array, then we memory copy each element from the old array to the new one in list order (which is slower), and lastly, we free the old array and set the \texttt{elements} pointer member in the list with the new array.
 
 \begin{lstlisting}[language=C, style=CodeEditor, label=lst:resize-straight-list-03, title=source/list/istraight\_list.c]
     // ...
@@ -197,7 +197,7 @@ Firstly, I check if size is zero, since any value above zero and chunk size gets
 
 Modern compilers also support built in (yeah, gcc literally calls them \texttt{\_\_builtin\_*}) bit operations which many machines support and are usually faster compared to our naive approach. I would like to say that using the built in function is pointless for this book, but i use them in a different data structure which will be included in the next book.
 \else
-First, we check if the \texttt{size} parameter is less than or equal to chunk size and gets rounded to chunk size, or it gets set to zero. Then we check if the checked size is a power of two via \((s \mathbin{\&} (s - 1)) = 0\).
+First, we check if the \texttt{size} member is less than or equal to chunk size and gets rounded to chunk size, or it gets set to zero. Then we check if the checked size is a power of two via \((s \mathbin{\&} (s - 1)) = 0\).
 \fi
 
 \begin{lstlisting}[language=C, style=CodeEditor, label=lst:resize-straight-list-04, title=source/list/istraight\_list.c]
@@ -320,7 +320,7 @@ Then all list arrays are freed from memory.
     list->allocator->free(list->next, list->allocator->arg);
 \end{lstlisting}
 
-Lastly, only the neccessary structure parameters are set to zero. The \texttt{head} and \texttt{empty} indexes are set to \texttt{NIL}. The only parameters which determine the validity of the list are single element \texttt{size} and the memory \texttt{allocator}.
+Lastly, only the neccessary structure members are set to zero. The \texttt{head} and \texttt{empty} indexes are set to \texttt{NIL}. The only members which determine the validity of the list are single element \texttt{size} and the memory \texttt{allocator}.
 
 \begin{lstlisting}[language=C, style=CodeEditor, label=lst:clear-straight-list-03, title=source/list/istraight\_list.c]
     // ...
@@ -345,7 +345,7 @@ Copying the list is creating a new empty list structure, the initializing it wit
 istraight_list_s copy_istraight_list(istraight_list_s const * const list, copy_fn const copy, void * const ac);
 \end{lstlisting}
 
-At first, a list structure replica is initialized with the source list parameters. Since elements are copied in list order from source to destination, the replica list doesn't need to copy the holes and elements plus next indexes can be packed together in array order.
+At first, a list structure replica is initialized with the source list members. Since elements are copied in list order from source to destination, the replica list doesn't need to copy the holes and elements plus next indexes can be packed together in array order.
 
 \begin{lstlisting}[language=C, style=CodeEditor, label=lst:copy-straight-list-01, title=source/list/istraight\_list.c]
 {
@@ -389,7 +389,7 @@ Lastly, the initialized replica list structure is returned.
 
 \subsection{Is empty list}
 
-Simply checks if list is empty through the negation of list's \texttt{length} parameter.
+Simply checks if list is empty through the negation of list's \texttt{length} member.
 
 \begin{lstlisting}[language=C, style=CodeEditor, label=lst:is-empty-straight-list, title=include/list/istraight\_list.h]
 /// @brief Checks if structure is empty.
@@ -503,7 +503,7 @@ The entire function initializes a \texttt{current} node index and simply iterate
 
 \subsection{Remove first element from list}
 
-Removes first instance of an element using a compare function pointer to access if the parameter \texttt{element} is equal to the any one element in the list. If the list has no such element, then the function errors.
+Removes first instance of an element using a compare function pointer to assess if the parameter \texttt{element} is equal to the any one element in the list. If the list has no such element, then the function errors.
 
 \begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-first-straight-list, title=include/list/istraight\_list.h]
 /// @brief Removes first element equal to parameter one, based on compare function pointer.
@@ -587,3 +587,93 @@ The \texttt{exit()} function causes normal process termination and the least sig
 \newline
 The C standard specifies two constants, \texttt{EXIT\_SUCCESS} and \texttt{EXIT\_FAILURE}, that may be passed to \texttt{exit()} to indicate successful or unsuccessful termination, respectively.
 \end{infobox}
+
+\subsection{Remove at index from list}
+
+Removing an element at index position is similar to inserting one at index. Unlike the remove first element function, this one always returns in non-debug mode.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-at-straight-list, title=include/list/istraight\_list.h]
+/// @brief Removes element at index in structure.
+/// @param list Structure to remove element from.
+/// @param index Index to remove element at.
+/// @param buffer Element buffer to save removed element.
+void remove_at_istraight_list(istraight_list_s * const list, size_t const index, void * const buffer);
+\end{lstlisting}
+
+Unlike in insertion, we first traverse the list to reach the node at index position, and lastly resize the list structure at the end of the function. So we reach the pointer to the current node index.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-at-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    // go to node reference at index
+    size_t * node = &(list->head);
+    for (size_t i = 0; i < index; ++i) {
+        node = list->next + (*node);
+    }
+    // ...
+\end{lstlisting}
+
+The we copy the removed element from the list \texttt{elements} array member into the \texttt{buffer} parameter and decrement list's \texttt{length}.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-at-straight-list-02, title=source/list/istraight\_list.c]
+    // ...
+    // copy found element into buffer
+    memcpy(buffer, list->elements + ((*node) * list->size), list->size);
+    list->length--;
+    // ...
+\end{lstlisting}
+
+Then the currently removed node is saved as a hole index and the \texttt{node} pointer value is set to the list's next member value at \texttt{node} index position, thus cutting the node index off in llist order.
+
+Next, we check if hole is equal to the last index in array order, if true, then we don't do anything, since we want to keep as few holes as possible, otherwise the hole index is saved into the shadow empty list using stack insertion (inserting to the top/first index position).
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-at-straight-list-03, title=source/list/istraight\_list.c]
+    // ...
+    // save removed node as hole and redirect nodes
+    size_t const hole = (*node);
+    (*node) = list->next[(*node)];
+
+    // push hole index onto stack (minimize holes by checking if node isn't the rightmost)
+    if (hole != list->length) {
+        list->next[hole] = list->empty;
+        list->empty = hole;
+    }
+    // ...
+\end{lstlisting}
+
+Lastly, the list is shrunk to a smaller available capacity based on chunk length and factor amplifier.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:remove-at-straight-list-04, title=source/list/istraight\_list.c]
+    // ...
+    // shrink list to save space if smaller capacity is available
+    if (list->length <= list->capacity / CERPEC_FACTOR && (list->length > ISTRAIGHT_LIST_CHUNK || !list->length)) {
+        _istraight_list_resize(list, list->capacity - ISTRAIGHT_LIST_CHUNK);
+    }
+}
+\end{lstlisting}
+
+\subsection{Reverse list}
+
+Reversing the list changes the order of first, second, third element to last, second-to-last, third-to-last element.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:reverse-straight-list, title=include/list/istraight\_list.h]
+/// @brief Reverses element list order.
+/// @param list Structure to reverse.
+void reverse_istraight_list(istraight_list_s * const list);
+\end{lstlisting}
+
+First we set a \texttt{previous} index value to \texttt{NIL}. Then an \texttt{i} iterator index is set to zero and checked if it reaches list length. After \texttt{previous}, a \texttt{current} and \texttt{next} node index are set to list's head and \texttt{NIL} respectively. The \texttt{i} is checked with length, and after each loop ends, the \texttt{previous} node is set to \texttt{current}, and \texttt{current} is set to \texttt{next}.
+
+Inside the loop the \texttt{next} node is set to \texttt{current}'s next index and the index at list's next array member is set to \texttt{previous} index relative to \texttt{current} position. This is how list reversal works with normal singly-linked lists, but without pointers.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:reverse-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    size_t previous = NIL;
+    for (size_t i = 0, current = list->head, next = NIL; i < list->length; ++i, previous = current, current = next) {
+        next = list->next[current];
+        list->next[current] = previous;
+    }
+    list->head = previous;
+}
+\end{lstlisting}
