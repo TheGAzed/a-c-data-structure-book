@@ -775,3 +775,104 @@ To me clearing seems like a better option than destroying it, from the user's pe
     source->head = source->empty = NIL;
 }
 \end{lstlisting}
+
+\subsection{Slice up list}
+
+Slicing a list means 'removing' a sublist from an existing list and returning it as a new list structure. Since straight lists are more complicated compared to this more mathematical idea, the slicing operation requires copying elements to a new list structure and a replica sublist structure to get rid of holes altogether. 
+
+Just like s[p]licing, slicing has a more concrete suboperation called splitting, but usually slicing and splitting are used interchangeably. The difference is that I define slicing as allowing to take out a sublist from any valid index and of any valid length, just like slicing a piece of cake at any position, while splitting is more like picking an index and dividing the list into two parts with smaller list indexes (and their elements) being at one side, and bigger indexes at another. Slicing is more general than splitting.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:slice-straight-list, title=include/list/istraight\_list.h]
+/// @brief Slices structure into two based on starting index and new length.
+/// @param list Structure to slice.
+/// @param index Start index of slice.
+/// @param length Length to slice.
+/// @return New sliced structure at index position.
+istraight_list_s slice_istraight_list(istraight_list_s * const list, size_t const index, size_t const length);
+\end{lstlisting}
+
+At first, we iterate to the node pointer at parameter \texttt{index} position.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:slice-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    // go to node reference at index
+    size_t * node = &(list->head);
+    for (size_t i = 0; i < index; ++i) {
+        node = list->next + (*node);
+    }
+\end{lstlisting}
+
+Then we create and initialize a new slice list structure where we calculate its new capacity based on the length parameter. The new slice list is initialized with the same allocator and size as the original list. The \texttt{head} and \texttt{empty} members are set to \texttt{NIL} since the slice list won't contain any holes after full initialization. The \texttt{elements} and \texttt{next} arrays are allocated with the new slice capacity, which is also set.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:slice-straight-list-02, title=source/list/istraight\_list.c]
+    // ...
+    // create slice list structure
+    size_t const slice_capacity = _istraight_list_ceil_size(length);
+    istraight_list_s slice = {
+        .capacity = slice_capacity, .empty = NIL, .head = NIL, .size = list->size, .allocator = list->allocator,
+        .elements = list->allocator->alloc(slice_capacity * list->size, list->allocator->arg),
+        .next = list->allocator->alloc(slice_capacity * sizeof(size_t), list->allocator->arg),
+    };
+    // ...
+\end{lstlisting}
+
+Then we iterate over each slice list node pointer and copy all the elements from the original list at parameter \texttt{index} position to the slice list in original list's list order until the \texttt{length} parameter is reached. Inside the loop, other than copying each element, the loop also redirects the original list's node pointer to the next node, thus removing the hole index from the original list. Holes won't be inserted into the shadow empty list, since the original list will be replicated with all its holes removed, both the lists will have the elements in the same array and list order.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:slice-straight-list-03, title=source/list/istraight\_list.c]
+    // ...
+    // push list elements into slice list and redirect removed element in list
+    for (size_t * s = &(slice.head); slice.length < length; (*node) = list->next[(*node)], s = slice.next + (*s)) {
+        (*s) = slice.length;
+        slice.next[(*s)] = NIL;
+
+        memcpy(slice.elements + (slice.length * slice.size), list->elements + ((*node) * list->size), list->size);
+        slice.length++;
+    }
+    // ...
+\end{lstlisting}
+
+Next the \texttt{replica} list is created and initialized just like the \texttt{slice} list structure, but with a potentially different capacity.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:slice-straight-list-04, title=source/list/istraight\_list.c]
+    // ...
+    // create replica list structure for list to remove holes
+    size_t const replica_length = list->length - length;
+    size_t const replica_capacity = _istraight_list_ceil_size(replica_length);
+    istraight_list_s replica = {
+        .capacity = replica_capacity, .empty = NIL, .head = NIL, .size = list->size, .allocator = list->allocator,
+        .elements = list->allocator->alloc(replica_capacity * list->size, list->allocator->arg),
+        .next = list->allocator->alloc(replica_capacity * sizeof(size_t), list->allocator->arg),
+    };
+    // ...
+\end{lstlisting}
+
+After that, the node pointer is reset to the original list's head and the replica list is filled with the remaining elements from the original list in list order. The loop continues until all remaining elements are copied into the replica list. Inside the loop, each element is copied into the replica list and the node pointer is redirected to the next node in the original list.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:slice-straight-list-05, title=source/list/istraight\_list.c]
+    // ...
+    // restart node reference at list head and push its elements into replica
+    node = &(list->head);
+    for (size_t * r = &(replica.head); replica.length < replica_length; (*node) = list->next[(*node)], r = replica.next + (*r)) {
+        (*r) = replica.length;
+        replica.next[(*r)] = NIL;
+
+        memcpy(replica.elements + (replica.length * replica.size), list->elements + ((*node) * list->size), list->size);
+        replica.length++;
+    }
+    // ...
+\end{lstlisting}
+
+Lastly, our original list's array members are freed and the list itself is set to the replica list. The slice list is returned to the user.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:slice-straight-list-06, title=source/list/istraight\_list.c]
+    // ...
+    // replace list with its replica
+    list->allocator->free(list->elements, list->allocator->arg);
+    list->allocator->free(list->next, list->allocator->arg);
+
+    (*list) = replica;
+
+    return slice;
+}
+\end{lstlisting}
