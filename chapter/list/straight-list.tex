@@ -677,3 +677,101 @@ Inside the loop the \texttt{next} node is set to \texttt{current}'s next index a
     list->head = previous;
 }
 \end{lstlisting}
+
+\subsection{Splicing lists}
+
+Splicing two lists together means inserting a source list into a destination one at a specific index position. Some might know it as concatenation, but I define concatenation as appending a destination list at the end of a source one. Thus splicing is a more general operation to concatenation. Also, the straight list, just like a classic linked list, is quite bad at concatenation splicing, since it requires traversing to the end of the destination list to append the source list. This is something the next list implementation chapters will fix.
+
+Another thing to note is, that the straight list also needs to traverse the source list to copy each element into the destination one, while a classic linked list can simply redirect the index node pointer to the start of the source list, and then redirect the last node of the source list to the next-to-index node of the destination list. If you don't like this, please implement your own linked list, thank you.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:splice-straight-list, title=include/list/istraight\_list.h]
+/// @brief Splices (combines) two structures into one starting at destination's index.
+/// @param destination Structure to splice into.
+/// @param source Structure to splice with.
+/// @param index Start index of destination structure.
+void splice_istraight_list(istraight_list_s * const destination, istraight_list_s * const source, size_t const index);
+\end{lstlisting}
+
+Firstly, we calculate the new destination list's capacity based on the sum of the source and destination lists' lengths. First we find the maximum capacity between the two lists, then we check if the bigger capacity can fit the sum of lengths into it. If it can't, then maximum capacity is multiplied by the factor amplifier and the destination list is resized to the new capacity.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:splice-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    // calculate new destination length
+    size_t const sum = destination->length + source->length;
+    size_t const max = destination->capacity > source->capacity ? destination->capacity : source->capacity;
+    if (sum > max) {
+        size_t const capacity = CERPEC_FACTOR * max;
+        _istraight_list_resize(destination, capacity);
+    }
+    // ...
+\end{lstlisting}
+
+Then the function iterates to the address of the destination node at \texttt{index} position.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:splice-straight-list-02, title=source/list/istraight\_list.c]
+    // ...
+    // go to destination node reference at index
+    size_t * dest = &(destination->head);
+    for (size_t i = 0; i < index; ++i) {
+        dest = destination->next + (*dest);
+    }
+    // ...
+\end{lstlisting}
+
+Then the source list's current node index is saved as it source's head outside source's iteration loop. The first loop which inserts source's elements into destination list must first fill up destination's holes, if they exist. The loop sort-of iterates over the destination shadow list to get rid of holes. The destination holes are filled with source's elements and redirected to the current and next nodes at function parameter \texttt{index} position.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:splice-straight-list-03, title=source/list/istraight\_list.c]
+    // ...
+    // push source elements into destinaton's hole indexes
+    size_t src = source->head;
+    for (; NIL != destination->empty && NIL != src; src = source->next[src]) {
+        size_t const hole = destination->empty;
+        destination->empty = destination->next[destination->empty];
+
+        destination->next[hole] = (*dest);
+        (*dest) = hole;
+
+        memcpy(destination->elements + (hole * destination->size), source->elements + (src * source->size), destination->size);
+        destination->length++;
+
+        dest = destination->next + hole;
+    }
+    // ...
+\end{lstlisting}
+
+The second loop iterates over empty indexes in destination list's array order, and fills them with source's elements. The loop continues until all previously uncopied source elements are copied into destination list.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:splice-straight-list-04, title=source/list/istraight\_list.c]
+    // ...
+    // push remaining source elements into destinaton list
+    for (; NIL != src; src = source->next[src]) {
+        size_t const hole = destination->length;
+
+        destination->next[hole] = (*dest);
+        (*dest) = hole;
+
+        memcpy(destination->elements + (hole * destination->size), source->elements + (src * source->size), destination->size);
+        destination->length++;
+
+        dest = destination->next + hole;
+    }
+    // ...
+\end{lstlisting}
+
+Lastly, the source list is cleared, but not destroyed. This operation is basically the same as the \texttt{clear\_istraight\_list} function. This is done to make the source list usable again.
+
+To me clearing seems like a better option than destroying it, from the user's perspective, but this is more of a feeling, therefore I can't come up with an actual reason as to why this approach is better than destroying the source list.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:splice-straight-list-04, title=source/list/istraight\_list.c]
+    // ...
+    // clear (NOT destroy) source list
+    source->allocator->free(source->elements, source->allocator->arg);
+    source->allocator->free(source->next, source->allocator->arg);
+
+    source->elements = NULL;
+    source->next = NULL;
+    source->length = source->capacity = 0;
+    source->head = source->empty = NIL;
+}
+\end{lstlisting}
