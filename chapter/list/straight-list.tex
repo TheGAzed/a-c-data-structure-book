@@ -876,3 +876,88 @@ Lastly, our original list's array members are freed and the list itself is set t
     return slice;
 }
 \end{lstlisting}
+
+\subsection{Filter list}
+
+Filtering the list is sort of like slicing it, but instead of specifying a starting index and length of the new list, the user provides a function pointer to filter each element into a positive and negative list based on the function pointer's return value and inserted element properties.
+
+Since we can't know the length of the positive and negative lists, we must expand the new lists in the loop, which is a performance hit when using the \texttt{realloc} function in resizing. This may pose the question whether we should first iterate over the list to count the number of positive and negative elements, and then create the new lists with the exact capacity and again insert elements in the next iteration.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:filter-straight-list, title=include/list/istraight\_list.h]
+/// @brief Extracts elements into new structure based on filter function.
+/// @param list Structure to extracts from.
+/// @param filter Function pointer to check if element meets extract condition.
+/// @param af Arguments for filter function pointer.
+/// @return New extracted structure.
+istraight_list_s extract_istraight_list(istraight_list_s * const list, filter_fn const filter, void * const af);
+\end{lstlisting}
+
+First, two new lists are created, one for when the filter function returns false - negative, and one for when it returns true - positive. Both lists are initialized similar to the \texttt{make\_istraight\_list} list function.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:filter-straight-list-01, title=source/list/istraight\_list.c]
+{
+    // ...
+    // create lists that contain true and false filtered elements
+    istraight_list_s negative = { .empty = NIL, .head = NIL, .size = list->size, .allocator = list->allocator, };
+    istraight_list_s positive = { .empty = NIL, .head = NIL, .size = list->size, .allocator = list->allocator, };
+\end{lstlisting}
+
+Next, we initialize a node index pointer for the negative and positive lists to make insertion and node redirection easier. Then we iterate over each node index in the parameter \texttt{list}
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:filter-straight-list-02, title=source/list/istraight\_list.c]
+    // ...
+    // for each element in list check if filter returns true for current element and pushes it propper list
+    size_t * neg = &(negative.head), * pos = &(positive.head);
+    for (size_t i = list->head, pos_idx = 0, neg_idx = 0; NIL != i; i = list->next[i]) {
+        char const * element = list->elements + (i * list->size);
+    // ...
+\end{lstlisting}
+
+After that, the filter function is called on the element and its result is saved into a boolean variable. The next steps initialize important pointers  variables for the positive or negative list.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:filter-straight-list-03, title=source/list/istraight\_list.c]
+        // ...
+        bool const is_filtered = filter(element, af);
+        istraight_list_s * filter_list = is_filtered ? &positive : &negative;
+        size_t ** filter_node          = is_filtered ? &pos : &neg;
+        size_t * filter_index          = is_filtered ? &pos_idx : &neg_idx;
+        // ...
+\end{lstlisting}
+
+Next the filter list node pointer is set to the filter index value, then we check if filter list's length has reached its capacity. If it has, then we calculate a new capacity based on the resize rule and resize the filter list. Otherwise we simply copy the element from the original list to the filter list and increment the filter list's length. Finally we reinitialize the filter list's node pointer to the next node index address and increment the filter list's index value.ň
+
+I admit that the filter pointers are hard to follow and an if-then-else based on \texttt{filter} function with two separate bodies for positive and negative list would be easier to read, but don't want to repeat myself. Try to imagine the \texttt{filter\_} variables without the \texttt{*} dereference for \texttt{positive} and \texttt{negative} list.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:filter-straight-list-04, title=source/list/istraight\_list.c]
+        // ...
+        (**filter_node) = (*filter_index);
+        if (filter_list->length == filter_list->capacity) {
+            size_t const capacity = filter_list->length ? filter_list->length * CERPEC_FACTOR : ISTRAIGHT_LIST_CHUNK;
+            _istraight_list_resize(filter_list, capacity);
+        }
+
+        memcpy(filter_list->elements + ((*filter_index) * filter_list->size), element, list->size);
+        filter_list->length++;
+
+        (*filter_node) = filter_list->next + (*filter_index);
+        (*filter_index)++;
+    }
+    // ...
+\end{lstlisting}
+
+Lastly, just like in the \texttt{clear} and \texttt{destroy} list functions, we set the positive and negative list's node pointers to \texttt{NIL}. Then we free the original list's array members. Then we set the original list to the negative list and return the positive (extract) list to the user.
+
+\begin{lstlisting}[language=C, style=CodeEditor, label=lst:filter-straight-list-05, title=source/list/istraight\_list.c]
+    // ...
+    (*pos) = NIL;
+    (*neg) = NIL;
+
+    // free list and change it into negative while returning positive
+    list->allocator->free(list->elements, list->allocator->arg);
+    list->allocator->free(list->next, list->allocator->arg);
+
+    (*list) = negative;
+
+    return positive;
+}
+\end{lstlisting}
